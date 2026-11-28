@@ -196,6 +196,7 @@ class LoginServer:
                 if path == "/api/session":
                     token = server._read_session(self.headers.get("Cookie", ""))
                     if not token:
+                        logger.warning("Local login session has no valid session cookie")
                         self._send_json(401, {"error": "unauthorized"})
                         return
                     try:
@@ -205,6 +206,7 @@ class LoginServer:
                         self._send_json(502, {"error": "backend_unavailable"})
                         return
                     if response.status_code != 200:
+                        logger.warning("Backend rejected local login session: HTTP %d", response.status_code)
                         self._send_json(401, {"error": "session_expired"}, headers={"Set-Cookie": self._clear_session_cookie()})
                         return
                     self._send_json(200, {"user": body, "claim_state": "UNCLAIMED" if not server._device_secret() else "CLAIMED"})
