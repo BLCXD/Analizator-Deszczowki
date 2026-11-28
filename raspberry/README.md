@@ -67,13 +67,14 @@ sudo nano /etc/ad-agent/ad-agent.env
 ```
 
 Add `BACKEND_URL=https://api.deszczowka.io`, `USE_WIFI_SENSOR=true`,
-`ESP32_LOCAL_TOKEN`, `LOCAL_GATEWAY_HOST=10.42.0.1`, and `AD_SECURE_COOKIE=true`.
+`ESP32_LOCAL_TOKEN`, `LOCAL_GATEWAY_HOST=10.42.0.1`, and `AD_SECURE_COOKIE=false`.
 Keep the file private (`chmod 600`); never put the backend device secret in ESP32
 firmware. The backend and Pi must be securely provisioned with the same claim
 key before enabling account claim. Copy `/var/lib/ad-agent/claim-key` through a
 secure provisioning channel to the backend as `DEVICE_CLAIM_KEY`; never send it
 through the portal or public network. The local panel at `http://10.42.0.1:8081`
-links to the HTTPS pairing page for assigning and unassigning the station. Set `TLS_EMAIL` and `CLOUDFLARE_API_TOKEN`
+links to the HTTP pairing page at `http://10.42.0.1:8000` for assigning and unassigning the station.
+Use it only on the Raspberry Pi's trusted Wi-Fi because HTTP does not encrypt login traffic. Set `TLS_EMAIL` and `CLOUDFLARE_API_TOKEN`
 in `/etc/ad-agent/tls.env` for DNS-01 certificate issuance. Install Caddy with
 its Cloudflare DNS module and enable all three units:
 
