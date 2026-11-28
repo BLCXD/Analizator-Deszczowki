@@ -35,6 +35,7 @@ class LocalGatewayServer:
         self.unpair_handler = None
         self.panel = Path(__file__).with_name("web") / "index.html"
         self.login_page = Path(__file__).with_name("web") / "login.html"
+        self.local_ca_certificate = Path("/var/lib/ad-agent/local-ca.crt")
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -64,6 +65,11 @@ class LocalGatewayServer:
                     status = owner.status_provider() if owner.status_provider else owner.status()
                     body = json.dumps(status, separators=(",", ":")).encode()
                     self._send(200, body, "application/json; charset=utf-8")
+                elif path == "/local-ca.crt":
+                    try:
+                        self._send(200, owner.local_ca_certificate.read_bytes(), "application/x-x509-ca-cert")
+                    except OSError:
+                        self._send(404, b"Certificate unavailable", "text/plain; charset=utf-8")
                 else:
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
 

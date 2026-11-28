@@ -51,17 +51,36 @@
     const lte = document.getElementById('lte');
     const managePage = window.location.pathname === '/manage';
 
-    async function updateSession() {
+    async function updateSession(showError = false) {
       try {
         const session = await fetch('/api/session');
-        if (session.status === 502) { lte.hidden = false; return; }
-        if (!session.ok) return;
+        if (!session.ok) {
+          if (session.status === 502) lte.hidden = false;
+          if (showError) {
+            const result = await session.json().catch(() => ({}));
+            error.textContent = result.error === 'session_expired'
+              ? 'Logowanie przyjęto, ale API odrzuciło sesję. Spróbuj ponownie.'
+              : result.error === 'unauthorized'
+                ? 'Logowanie przyjęto, ale przeglądarka nie zachowała sesji. Otwórz panel przez HTTPS i spróbuj ponownie.'
+                : 'Logowanie przyjęto, ale nie udało się sprawdzić sesji.';
+            error.hidden = false;
+          }
+          return false;
+        }
         const data = await session.json();
         form.hidden = true;
         document.getElementById('claim').hidden = data.claim_state !== 'UNCLAIMED';
         document.getElementById('unpair').hidden = data.claim_state === 'UNCLAIMED' || !managePage;
         if (data.claim_state !== 'UNCLAIMED' && !managePage) window.location.replace('/dashboard');
-      } catch (_) { lte.hidden = false; }
+        return true;
+      } catch (_) {
+        lte.hidden = false;
+        if (showError) {
+          error.textContent = 'Logowanie przyjęto, ale nie można sprawdzić sesji. Sprawdź połączenie z Raspberry.';
+          error.hidden = false;
+        }
+        return false;
+      }
     }
     updateSession();
 
@@ -85,8 +104,7 @@
         const data = await response.json();
 
         if (response.ok && data.ok) {
-          // Backend issued a JWT; session cookie was set by the Pi. Go to the dashboard.
-          window.location.reload();
+          await updateSession(true);
         } else {
           error.hidden = false;
           error.textContent = data.error || 'Niepoprawny adres e-mail lub hasło.';
