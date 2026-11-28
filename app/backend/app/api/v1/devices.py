@@ -6,7 +6,6 @@ import secrets
 import hmac
 import hashlib
 import os
-from pathlib import Path
 from app.db.session import get_db
 from app.api.v1.auth import get_current_user
 from app.services.device import (
@@ -15,6 +14,7 @@ from app.services.device import (
     get_device_by_id,
     get_devices_by_user,
     update_device,
+    unassign_device,
     delete_device,
     update_heartbeat,
     generate_device_code,
@@ -29,11 +29,6 @@ from app.core.security import create_access_token
 
 router = APIRouter()
 
-
-def _consume_device_claim_key() -> None:
-    key_path = os.getenv("DEVICE_CLAIM_KEY_PATH", "")
-    if key_path:
-        Path(key_path).unlink(missing_ok=True)
 
 @router.post("/", response_model=Device, status_code=status.HTTP_201_CREATED)
 def register_device(
@@ -207,6 +202,23 @@ def unpair_device(
     return {"detail": "Device unpaired"}
 
 
+@router.post("/{device_id}/detach", response_model=dict)
+def detach_device(
+    device_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    device = get_device_by_id(db, device_id)
+    if isinstance(current_user, User):
+        authorized = bool(device and device.user_id == current_user.id)
+    else:
+        authorized = bool(device and current_user.get("type") == "device" and current_user.get("device_id") == device_id)
+    if not authorized:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
+    unassign_device(db, device)
+    return {"detail": "Device detached"}
+
+
 @router.post("/{device_id}/code", response_model=dict)
 def generate_pairing_code(
     device_id: str,
@@ -272,7 +284,7 @@ def claim_device_endpoint(
     current_user: User = Depends(get_current_user),
     x_device_claim_proof: str = Header(default=""),
 ):
-    """Claim an unowned Pi using a one-time out-of-band proof verified by its local agent."""
+    """Claim an unassigned Pi using a device-bound proof verified by its local agent."""
     if isinstance(current_user, dict):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account required")
     claim_key_path = os.getenv("DEVICE_CLAIM_KEY_PATH", "")
@@ -296,12 +308,12 @@ def claim_device_endpoint(
     ).update({
         DeviceModel.user_id: current_user.id,
         DeviceModel.device_secret_hash: secret_hash,
+        DeviceModel.is_active: True,
     }, synchronize_session=False)
     if changed != 1:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Device is unavailable or already claimed")
     db.commit()
-    _consume_device_claim_key()
     return DevicePairResult(device_secret=secret)
 
 

@@ -126,6 +126,11 @@
                                 <button type="button" class="ad-btn ad-btn-ghost ad-btn-sm admin-device-measurements"
                                         data-device-id="{{ device.device_id }}"
                                         data-device-name="{{ device.name }}">{{ t('Pomiary') }}</button>
+                                {% if device.user_id is not none %}
+                                <button type="button" class="ad-btn ad-btn-ghost ad-btn-sm admin-device-unassign"
+                                        data-device-id="{{ device.device_id }}"
+                                        data-device-name="{{ device.name }}">{{ t('Odłącz od konta') }}</button>
+                                {% endif %}
                                 <button type="button" class="ad-btn ad-btn-ghost ad-btn-sm admin-device-delete"
                                         data-device-id="{{ device.device_id }}"
                                         data-device-name="{{ device.name }}">{{ t('Usuń') }}</button>
@@ -337,6 +342,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const saveBtn = event.target.closest('.admin-device-save');
         const cancelBtn = event.target.closest('.admin-device-cancel');
         const measBtn = event.target.closest('.admin-device-measurements');
+        const unassignBtn = event.target.closest('.admin-device-unassign');
         const deleteBtn = event.target.closest('.admin-device-delete');
         if (editBtn) {
             const deviceId = editBtn.dataset.deviceId;
@@ -376,6 +382,13 @@ document.addEventListener('DOMContentLoaded', function() {
             const deviceId = measBtn.dataset.deviceId;
             const deviceName = measBtn.dataset.deviceName;
             loadMeasurements(deviceId, deviceName);
+            return;
+        }
+        if (unassignBtn) {
+            const deviceId = unassignBtn.dataset.deviceId;
+            const deviceName = unassignBtn.dataset.deviceName;
+            if (!window.confirm({{ t('Odłączyć ') | tojson }} + deviceName + {{ t(' od konta i unieważnić jego dostęp? Historia pomiarów zostanie przy urządzeniu i będzie widoczna po ponownym przypisaniu.') | tojson }})) return;
+            unassignDevice(deviceId, unassignBtn);
             return;
         }
         if (deleteBtn) {
@@ -467,6 +480,29 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (error) {
             measurementsError.textContent = {{ t('Nie udało się pobrać pomiarów: ') | tojson }} + error.message;
             measurementsError.style.display = '';
+        }
+    }
+
+    async function unassignDevice(deviceId, button) {
+        button.disabled = true;
+        try {
+            const response = await fetch(`/admin/api/devices/${encodeURIComponent(deviceId)}/unassign`, {
+                method: 'POST',
+                headers: {Accept: 'application/json'},
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'HTTP ' + response.status);
+            const row = button.closest('tr');
+            row.cells[2].textContent = {{ t('Brak właściciela') | tojson }};
+            row.cells[2].classList.add('ad-text-secondary');
+            const statusBadge = row.cells[3].querySelector('.ad-badge');
+            statusBadge.textContent = 'offline';
+            statusBadge.className = 'ad-badge ad-badge--neutral';
+            button.remove();
+            showToast({{ t('Urządzenie odłączone. Można je ponownie przypisać z panelu Raspberry.') | tojson }}, 'success');
+        } catch (error) {
+            button.disabled = false;
+            showToast({{ t('Nie udało się odłączyć urządzenia: ') | tojson }} + error.message, 'error');
         }
     }
 

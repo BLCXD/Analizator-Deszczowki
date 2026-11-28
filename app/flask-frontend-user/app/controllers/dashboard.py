@@ -4,7 +4,6 @@ Dashboard controller for Analizator Deszczówki.
 import requests
 from flask import render_template, session, jsonify, redirect, url_for, current_app
 from app.controllers.base import create_blueprint
-from datetime import datetime, timezone, timedelta
 
 dashboard_bp = create_blueprint('dashboard', __name__)
 
@@ -46,6 +45,7 @@ def index():
 
     if devices_data:
         for device in devices_data:
+            device['online'] = device.get('status') == 'online'
             try:
                 measurement_response = requests.get(
                     f"{current_app.config['API_BASE_URL']}/api/v1/measurements/{device.get('device_id')}/latest",
@@ -57,25 +57,10 @@ def index():
                     if not isinstance(measurement, dict):
                         raise ValueError("Invalid measurement response")
                     device['latest_measurement'] = measurement
-                    measurement_time_str = measurement.get('measurement_time')
-                    if not isinstance(measurement_time_str, str):
-                        raise ValueError("Measurement timestamp is missing")
-                    if measurement_time_str.endswith('Z'):
-                        measurement_time_str = measurement_time_str[:-1] + '+00:00'
-                    elif 'T' in measurement_time_str and not ('+' in measurement_time_str or '-' in measurement_time_str.split('T')[1]):
-                        measurement_time_str = measurement_time_str + '+00:00'
-                    measurement_time = datetime.fromisoformat(measurement_time_str)
-                    now = datetime.now(timezone.utc)
-                    if now - measurement_time < timedelta(minutes=5):
-                        device['online'] = True
-                    else:
-                        device['online'] = False
                 else:
                     device['latest_measurement'] = None
-                    device['online'] = False
             except (requests.RequestException, ValueError, TypeError):
                 device['latest_measurement'] = None
-                device['online'] = False
 
     try:
         alerts_response = requests.get(

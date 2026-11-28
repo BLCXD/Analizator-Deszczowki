@@ -70,13 +70,20 @@ class RaspberryPiAgent:
         self.esp32 = None
         self.backend_connected: bool | None = None
 
-        configured_secret = DEVICE_SECRET
-        if not configured_secret:
-            try:
-                with open(self.device_secret_path, encoding="utf-8") as secret_file:
-                    configured_secret = secret_file.read().strip()
-            except OSError:
-                pass
+        if USE_WIFI:
+            if USE_MOCK:
+                raise ValueError("USE_WIFI_SENSOR and USE_MOCK_SENSOR cannot both be enabled")
+            self.local_gateway = LocalGatewayServer(
+                self.db, self.device_id, os.getenv("ESP32_LOCAL_TOKEN", ""),
+                os.getenv("LOCAL_GATEWAY_HOST", "10.42.0.1"),
+                int(os.getenv("LOCAL_GATEWAY_PORT", "8081")),
+            )
+
+        try:
+            with open(self.device_secret_path, encoding="utf-8") as secret_file:
+                configured_secret = secret_file.read().strip()
+        except OSError:
+            configured_secret = DEVICE_SECRET
         if not configured_secret:
             logger.warning(
                 "Device credentials are not configured; login is available on port %d, "
@@ -84,20 +91,10 @@ class RaspberryPiAgent:
                 LOGIN_PORT,
             )
         else:
-            self.api_client = ADAPIClient(BACKEND_URL, self.device_id, configured_secret)
-            self.measurement_processor = MeasurementProcessor(self.db, self.api_client)
-            self.heartbeat_sender = HeartbeatSender(self.db, self.api_client)
-            if USE_WIFI:
-                if USE_MOCK:
-                    raise ValueError("USE_WIFI_SENSOR and USE_MOCK_SENSOR cannot both be enabled")
-                self.local_gateway = LocalGatewayServer(
-                    self.db, self.device_id, os.getenv("ESP32_LOCAL_TOKEN", ""),
-                    os.getenv("LOCAL_GATEWAY_HOST", "10.42.0.1"),
-                    int(os.getenv("LOCAL_GATEWAY_PORT", "8081")),
-                )
-                self.measurement_processor.on_sync = lambda: setattr(self.local_gateway, "last_sync", datetime.utcnow().isoformat())
-                logger.info("Using ESP32 Wi-Fi gateway")
-            elif USE_MOCK:
+            self._set_device_secret(configured_secret)
+
+        if not USE_WIFI and configured_secret:
+            if USE_MOCK:
                 self.esp32 = ESP32Interface()
                 logger.info("Using Mock ESP32 sensor interface")
             else:
@@ -113,15 +110,39 @@ class RaspberryPiAgent:
             device_id=self.device_id,
             device_secret_path=self.device_secret_path,
             status_provider=self._local_status,
+            on_pairing_changed=self._set_device_secret,
         )
         if self.local_gateway:
-            self.local_gateway.status = self.login_server.status_provider
+            self.local_gateway.status_provider = self._local_status
+            self.local_gateway.unpair_handler = self._unpair_from_local_panel
 
         self.sync_thread = None
         self.heartbeat_thread = None
 
         signal.signal(signal.SIGINT, self._signal_handler)
         signal.signal(signal.SIGTERM, self._signal_handler)
+
+    def _set_device_secret(self, secret):
+        if secret:
+            self.api_client = ADAPIClient(BACKEND_URL, self.device_id, secret)
+            self.measurement_processor = MeasurementProcessor(self.db, self.api_client)
+            self.heartbeat_sender = HeartbeatSender(self.db, self.api_client)
+            if self.local_gateway:
+                self.measurement_processor.on_sync = lambda: setattr(self.local_gateway, "last_sync", datetime.utcnow().isoformat())
+        else:
+            self.api_client = None
+            self.measurement_processor = None
+            self.heartbeat_sender = None
+            self.backend_connected = False
+        if self.local_gateway:
+            self.local_gateway.set_backend_connected(self.backend_connected)
+
+    def _unpair_from_local_panel(self):
+        api_client = self.api_client
+        if not api_client or not api_client.detach_device():
+            return False
+        self.login_server.clear_device_secret()
+        return True
 
     def _signal_handler(self, signum, frame):
                                                 
@@ -142,15 +163,15 @@ class RaspberryPiAgent:
         except Exception as exc:
             logger.error("Login server failed to start on port %d: %s", LOGIN_PORT, exc)
 
-        if self.api_client is None:
-            logger.warning("Device is not paired; measurement forwarding and local panel are disabled.")
+        if self.api_client is None and not USE_WIFI:
             self.running = True
-            self.sync_thread = None
-            self.heartbeat_thread = None
             logger.info("Agent started successfully (login page only)")
             return True
 
-        backend_connected = self._verify_device()
+        backend_connected = self._verify_device() if self.api_client else False
+        if self.api_client and self.api_client.authentication_rejected:
+            self.login_server.clear_device_secret()
+            backend_connected = False
         self.backend_connected = backend_connected
         if self.local_gateway:
             self.local_gateway.set_backend_connected(backend_connected)
@@ -213,6 +234,7 @@ class RaspberryPiAgent:
                 "sensors": [],
             }
         status["backend_connected"] = self.backend_connected
+        status["paired"] = self.api_client is not None
         status["internet_connected"] = self.backend_connected
         status["lte_connected"] = self.backend_connected is True
         status["updated_at"] = now
@@ -224,7 +246,8 @@ class RaspberryPiAgent:
         while self.running:
             try:
                 if USE_WIFI:
-                    self.measurement_processor.process_queue()
+                    if self.measurement_processor:
+                        self.measurement_processor.process_queue()
                     time.sleep(SYNC_INTERVAL)
                     continue
 
@@ -258,7 +281,8 @@ class RaspberryPiAgent:
                 else:
                     logger.warning("Failed to add measurement to queue (duplicate?)")
 
-                self.measurement_processor.process_queue()
+                if self.measurement_processor:
+                    self.measurement_processor.process_queue()
 
                 time.sleep(SYNC_INTERVAL)
             except Exception as e:
@@ -270,7 +294,14 @@ class RaspberryPiAgent:
         logger.info("Starting heartbeat loop")
         while self.running:
             try:
+                if not self.heartbeat_sender:
+                    time.sleep(1)
+                    continue
+                api_client = self.api_client
                 connected = self.heartbeat_sender.send_heartbeat()
+                if api_client and api_client.authentication_rejected and self.api_client is api_client:
+                    self.login_server.clear_device_secret()
+                    connected = False
                 self.backend_connected = connected
                 if self.local_gateway:
                     self.local_gateway.set_backend_connected(connected)

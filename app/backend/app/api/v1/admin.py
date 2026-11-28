@@ -9,7 +9,7 @@ from app.models.measurement import Measurement as DBMeasurement
 from app.models.user import User
 from app.schemas.device import Device, DeviceUpdate
 from app.schemas.measurement import Measurement
-from app.services.device import delete_device, update_device
+from app.services.device import delete_device, unassign_device, update_device
 
 router = APIRouter()
 
@@ -49,7 +49,13 @@ def delete_admin_user(user_id: int, _: User = Depends(require_admin), db: Sessio
     if user.is_admin:
         raise HTTPException(status_code=400, detail="Administrator accounts cannot be deleted")
     db.query(DBDevice).filter(DBDevice.user_id == user_id).update(
-        {DBDevice.user_id: None}, synchronize_session=False
+        {
+            DBDevice.user_id: None,
+            DBDevice.device_code: None,
+            DBDevice.device_secret_hash: None,
+            DBDevice.is_active: False,
+        },
+        synchronize_session=False,
     )
     db.delete(user)
     db.commit()
@@ -67,6 +73,14 @@ def admin_update_device(device_id: str, payload: DeviceUpdate, _: User = Depends
     if not device:
         raise HTTPException(status_code=404, detail="Device not found")
     return update_device(db, device.id, payload)
+
+
+@router.post("/devices/{device_id}/unassign", response_model=Device)
+def admin_unassign_device(device_id: str, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    device = db.query(DBDevice).filter(DBDevice.device_id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    return unassign_device(db, device)
 
 
 @router.delete("/devices/{device_id}", status_code=status.HTTP_204_NO_CONTENT)

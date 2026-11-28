@@ -32,7 +32,7 @@ Do not edit `ad_agent/config.py` to add credentials. Provide these environment
 variables through a root-readable environment file:
 
 1. **Backend URL**: Set `BACKEND_URL` to your backend server (e.g., `https://api.deszczowka.io`)
-2. **Device Credentials**: On first boot the Pi creates its own device ID, claim key, session key and device secret under `/var/lib/ad-agent` with mode 0600. Configure the same `DEVICE_CLAIM_KEY` in the backend secret store.
+2. **Device Credentials**: On first boot the Pi creates its own device ID, claim key, session key and device secret under `/var/lib/ad-agent` with mode 0600. Keep the claim key on the Pi and configure the same `DEVICE_CLAIM_KEY` in the backend secret store; it allows the authenticated owner to claim the station again after it is unassigned.
 3. **Sensor Mode**: Set `USE_WIFI_SENSOR=true` for ESP32 Wi-Fi, or `USE_MOCK_SENSOR=true` for development. Leave both false to use USB serial.
 4. **ESP32 local token**: Set a unique random `ESP32_LOCAL_TOKEN` (at least 32 characters). This is separate from `DEVICE_SECRET` and must also be placed in the ESP32's private `wifi_config.h`.
 5. **Intervals**: Adjust `SYNC_INTERVAL` and `HEARTBEAT_INTERVAL` as needed
@@ -72,7 +72,8 @@ Keep the file private (`chmod 600`); never put the backend device secret in ESP3
 firmware. The backend and Pi must be securely provisioned with the same claim
 key before enabling account claim. Copy `/var/lib/ad-agent/claim-key` through a
 secure provisioning channel to the backend as `DEVICE_CLAIM_KEY`; never send it
-through the portal or public network. Set `TLS_EMAIL` and `CLOUDFLARE_API_TOKEN`
+through the portal or public network. The local panel at `http://10.42.0.1:8081`
+links to the HTTPS pairing page for assigning and unassigning the station. Set `TLS_EMAIL` and `CLOUDFLARE_API_TOKEN`
 in `/etc/ad-agent/tls.env` for DNS-01 certificate issuance. Install Caddy with
 its Cloudflare DNS module and enable all three units:
 

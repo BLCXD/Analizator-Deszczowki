@@ -28,6 +28,7 @@
   <p class="intro">Lokalny podgląd stacji. Dane synchronizują się z Twoim kontem AD, gdy backend jest dostępny.</p>
   <p><a href="/logout">Wyloguj</a></p>
   <section class="card"><div class="row"><strong>Dostęp przez Ethernet / Wi-Fi / LTE</strong><span id="internet" class="state"><i class="dot"></i><span>Sprawdzam…</span></span></div><p class="muted">Wersja agenta: <span id="version">—</span> · Firmware ESP32: <span id="firmware">—</span></p><p class="muted">Ostatnia synchronizacja: <span id="sync">—</span></p></section>
+  <section class="card"><div class="row"><strong>Przypisanie Raspberry</strong><span id="pairing-state" class="muted">Sprawdzam…</span></div><p class="muted">Przypisz stację do konta albo odłącz ją, aby można ją było ponownie sparować.</p><a id="pair-link" href="https://baza.deszczowka.io:8000/manage" target="_blank" rel="noopener">Przypisz Raspberry do konta</a><button id="unpair-button" type="button" hidden>Rozparuj i zwolnij Raspberry</button><p id="pairing-notice" class="muted" role="status" hidden></p></section>
   <p id="notice" role="status" hidden>Nie można pobrać aktualnego stanu. Spróbuję ponownie.</p>
   <section class="card" aria-labelledby="pi-title">
     <div class="row"><strong id="pi-title">Raspberry Pi → konto AD</strong><span id="backend" class="state"><i class="dot"></i><span>Sprawdzam…</span></span></div>
@@ -39,7 +40,7 @@
     const fmt = value => Number(value).toLocaleString('pl-PL', { maximumFractionDigits: 2 });
     async function refresh() {
       try {
-        const response = await fetch('/api/local-status', { cache: 'no-store' });
+        const response = await fetch('/api/status', { cache: 'no-store' });
         if (!response.ok) throw new Error('status');
         const data = await response.json();
         document.getElementById('notice').hidden = true;
@@ -47,6 +48,10 @@
         document.getElementById('version').textContent = data.agent_version || 'nieznana';
         document.getElementById('firmware').textContent = data.firmware_version || 'niezgłaszana';
         document.getElementById('sync').textContent = data.last_sync ? new Date(data.last_sync).toLocaleString('pl-PL') : 'brak potwierdzonej synchronizacji';
+        const paired = data.paired === true;
+        document.getElementById('pairing-state').textContent = paired ? 'Przypisana do konta' : 'Wolna — gotowa do parowania';
+        document.getElementById('pair-link').hidden = paired;
+        document.getElementById('unpair-button').hidden = !paired;
         const internet = document.getElementById('internet');
         const internetConnected = data.internet_connected === true;
         internet.className = `state ${data.internet_connected === null ? '' : internetConnected ? 'ok' : 'bad'}`;
@@ -80,6 +85,22 @@
         }));
       } catch (_) { document.getElementById('notice').hidden = false; }
     }
+    document.getElementById('unpair-button').addEventListener('click', async () => {
+      if (!window.confirm('Odłączyć Raspberry od konta i zwolnić ją do ponownego parowania? Historia pomiarów pozostanie przy urządzeniu i będzie widoczna po ponownym przypisaniu.')) return;
+      const button = document.getElementById('unpair-button');
+      const notice = document.getElementById('pairing-notice');
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/unpair', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirm:true})});
+        if (!response.ok) throw new Error('unpair');
+        notice.textContent = 'Raspberry została odłączona i jest gotowa do ponownego parowania.';
+        notice.hidden = false;
+        await refresh();
+      } catch (_) {
+        notice.textContent = 'Nie udało się odłączyć Raspberry. Sprawdź połączenie z backendem i spróbuj ponownie.';
+        notice.hidden = false;
+      } finally { button.disabled = false; }
+    });
     refresh(); setInterval(refresh, 3000);
   </script>
 </body>

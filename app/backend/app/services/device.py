@@ -49,6 +49,16 @@ def delete_device(db: Session, device_id: int) -> Optional[Device]:
         db.commit()
     return db_device
 
+
+def unassign_device(db: Session, device: Device) -> Device:
+    device.user_id = None
+    device.device_code = None
+    device.device_secret_hash = None
+    device.is_active = False
+    db.commit()
+    db.refresh(device)
+    return device
+
 def update_heartbeat(db: Session, device_id: str) -> Optional[Device]:
     db_device = db.query(Device).filter(Device.device_id == device_id).first()
     if db_device:

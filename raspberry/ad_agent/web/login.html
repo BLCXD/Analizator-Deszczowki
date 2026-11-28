@@ -39,6 +39,7 @@
       <button type="submit" id="submitBtn">Zaloguj się</button>
     </form>
     <div id="claim" hidden><h2>Przypisz stację</h2><p>To Raspberry nie jest jeszcze przypisane. Potwierdź przypisanie do zalogowanego konta.</p><button id="claimBtn" type="button">Przypisz do mojego konta</button></div>
+    <div id="unpair" hidden><h2>Stacja przypisana</h2><p>Odłączenie zwolni tę Raspberry i unieważni jej dostęp do konta. Historia pomiarów pozostanie przy urządzeniu.</p><button id="unpairBtn" type="button">Odłącz Raspberry od konta</button></div>
   </div>
 
   <p class="hint">Nie posiadasz jeszcze konta? <a href="https://app.deszczowka.io/auth/register" target="_blank" rel="noopener">Zarejestruj się w usłudze AD</a></p>
@@ -48,6 +49,7 @@
     const error = document.getElementById('error');
     const submitBtn = document.getElementById('submitBtn');
     const lte = document.getElementById('lte');
+    const managePage = window.location.pathname === '/manage';
 
     async function updateSession() {
       try {
@@ -57,7 +59,8 @@
         const data = await session.json();
         form.hidden = true;
         document.getElementById('claim').hidden = data.claim_state !== 'UNCLAIMED';
-        if (data.claim_state !== 'UNCLAIMED') window.location.replace('/dashboard');
+        document.getElementById('unpair').hidden = data.claim_state === 'UNCLAIMED' || !managePage;
+        if (data.claim_state !== 'UNCLAIMED' && !managePage) window.location.replace('/dashboard');
       } catch (_) { lte.hidden = false; }
     }
     updateSession();
@@ -99,8 +102,14 @@
     });
     document.getElementById('claimBtn').addEventListener('click', async () => {
       const response = await fetch('/api/claim', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
-      if (response.ok) window.location.replace('/dashboard');
+      if (response.ok) window.location.replace(managePage ? '/manage' : '/dashboard');
       else { error.hidden = false; error.textContent = 'Nie udało się przypisać stacji. Sprawdź połączenie LTE i spróbuj ponownie.'; }
+    });
+    document.getElementById('unpairBtn').addEventListener('click', async () => {
+      if (!window.confirm('Odłączyć Raspberry od konta? Po odłączeniu można przypisać ją ponownie. Historia pomiarów pozostanie przy urządzeniu.')) return;
+      const response = await fetch('/api/unpair', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+      if (response.ok) window.location.replace('/manage');
+      else { error.hidden = false; error.textContent = 'Nie udało się odłączyć stacji. Sprawdź połączenie i spróbuj ponownie.'; }
     });
   </script>
 </body>

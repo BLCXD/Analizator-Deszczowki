@@ -28,14 +28,14 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Optional
-from urllib.parse import urlsplit, urlencode
+from urllib.parse import quote, urlsplit, urlencode
 
 import requests
 from http.cookies import SimpleCookie
 try:
-    from .claim_proof import make_claim_payload, claim_established
+    from .claim_proof import make_claim_payload
 except ImportError:
-    from claim_proof import make_claim_payload, claim_established
+    from claim_proof import make_claim_payload
 
 logger = logging.getLogger("ad_login")
 
@@ -62,6 +62,7 @@ class LoginServer:
         device_id: str = "",
         device_secret_path: Optional[str] = None,
         status_provider=None,
+        on_pairing_changed=None,
     ):
         if not backend_url:
             raise ValueError("BACKEND_URL is required")
@@ -74,6 +75,7 @@ class LoginServer:
         self.dashboard_url = (dashboard_url or DASHBOARD_URL).rstrip("/")
         self.device_id = device_id
         self.status_provider = status_provider
+        self.on_pairing_changed = on_pairing_changed
         self.device_secret_path = Path(device_secret_path or os.getenv("DEVICE_SECRET_PATH", "/var/lib/ad-agent/device-secret"))
         self.claim_nonce = secrets.token_urlsafe(32)
         self.secure_cookie = os.getenv("AD_SECURE_COOKIE", "true").lower() == "true"
@@ -163,7 +165,7 @@ class LoginServer:
             def do_GET(self) -> None:
                 path = urlsplit(self.path).path
 
-                if path in ("/", "/login", "/login.html"):
+                if path in ("/", "/login", "/login.html", "/manage"):
                     if not server._html:
                         self._send(503, b"Login page unavailable", "text/plain; charset=utf-8")
                         return
@@ -256,11 +258,35 @@ class LoginServer:
                         return
                     try:
                         server._save_device_secret(result["device_secret"])
-                        claim_established()
                     except OSError:
                         self._send_json(500, {"error": "credential_storage_failed"})
                         return
                     self._send_json(200, {"ok": True}, headers={"Set-Cookie": self._set_session_cookie(token)})
+                    return
+
+                if path == "/api/unpair":
+                    token = server._read_session(self.headers.get("Cookie", ""))
+                    if not token:
+                        self._send_json(403, {"error": "unpair_not_authorized"})
+                        return
+                    try:
+                        response = requests.post(
+                            f"{server.backend_url}/api/v1/devices/{quote(server.device_id, safe='')}/detach",
+                            headers={"Authorization": f"Bearer {token}"},
+                            timeout=10,
+                        )
+                    except requests.RequestException:
+                        self._send_json(502, {"error": "backend_unavailable"})
+                        return
+                    if response.status_code != 200:
+                        self._send_json(response.status_code if response.status_code in (401, 403, 404, 429) else 502, {"error": "unpair_failed"})
+                        return
+                    try:
+                        server.clear_device_secret()
+                    except OSError:
+                        self._send_json(500, {"error": "credential_storage_failed"})
+                        return
+                    self._send_json(200, {"ok": True}, headers={"Set-Cookie": self._clear_session_cookie()})
                     return
 
                 self._send_json(404, {"error": "not_found"})
@@ -306,6 +332,13 @@ class LoginServer:
         temporary.write_text(secret + "\n")
         os.chmod(temporary, 0o600)
         os.replace(temporary, self.device_secret_path)
+        if self.on_pairing_changed:
+            self.on_pairing_changed(secret)
+
+    def clear_device_secret(self) -> None:
+        self.device_secret_path.unlink(missing_ok=True)
+        if self.on_pairing_changed:
+            self.on_pairing_changed(None)
 
     def _proxy_login(self, credentials: dict) -> tuple[int, dict]:
         """Forward credentials to the backend /api/v1/auth/login. Returns (status, body)."""

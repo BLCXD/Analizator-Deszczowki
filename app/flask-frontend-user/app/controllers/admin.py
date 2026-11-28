@@ -119,6 +119,17 @@ def api_update_device(device_id):
         return jsonify({'error': exc.message}), exc.status_code or 502
 
 
+@admin_bp.route('/api/devices/<device_id>/unassign', methods=['POST'])
+def api_unassign_device(device_id):
+    if not session.get('is_admin'):
+        return jsonify({'error': 'Administrator access required'}), 403
+    try:
+        result = api_client.post(f'/api/v1/admin/devices/{quote(device_id, safe="")}/unassign')
+        return jsonify(result), 200
+    except APIError as exc:
+        return jsonify({'error': exc.message}), exc.status_code or 502
+
+
 @admin_bp.route('/api/devices/<device_id>', methods=['DELETE'])
 def api_delete_device(device_id):
                                  

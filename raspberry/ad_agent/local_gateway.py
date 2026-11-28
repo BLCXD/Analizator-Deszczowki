@@ -31,6 +31,8 @@ class LocalGatewayServer:
         self.sensors: dict[str, dict[str, Any]] = {}
         self.backend_connected: bool | None = None
         self.last_sync: str | None = None
+        self.status_provider = None
+        self.unpair_handler = None
         self.panel = Path(__file__).with_name("web") / "index.html"
         self.login_page = Path(__file__).with_name("web") / "login.html"
         owner = self
@@ -59,13 +61,31 @@ class LocalGatewayServer:
                     except OSError:
                         self._send(503, b"Local panel is unavailable", "text/plain; charset=utf-8")
                 elif path == "/api/status":
-                    body = json.dumps(owner.status(), separators=(",", ":")).encode()
+                    status = owner.status_provider() if owner.status_provider else owner.status()
+                    body = json.dumps(status, separators=(",", ":")).encode()
                     self._send(200, body, "application/json; charset=utf-8")
                 else:
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
 
             def do_POST(self):
-                if urlsplit(self.path).path != "/api/v1/readings":
+                path = urlsplit(self.path).path
+                if path == "/api/unpair":
+                    if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
+                        self._send(415, b'{"error":"content_type_required"}', "application/json")
+                        return
+                    try:
+                        length = int(self.headers.get("Content-Length", "0"))
+                        if length < 1 or length > 64 or json.loads(self.rfile.read(length)) != {"confirm": True}:
+                            raise ValueError("confirmation_required")
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        self._send(400, b'{"error":"confirmation_required"}', "application/json")
+                        return
+                    if not owner.unpair_handler or not owner.unpair_handler():
+                        self._send(409, b'{"error":"unpair_failed"}', "application/json")
+                        return
+                    self._send(200, b'{"ok":true}', "application/json")
+                    return
+                if path != "/api/v1/readings":
                     self._send(404, b'{"error":"not_found"}', "application/json")
                     return
                 supplied = self.headers.get("X-ESP32-Token", "")

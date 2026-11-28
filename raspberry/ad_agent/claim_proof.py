@@ -1,4 +1,4 @@
-"""One-time device possession proofs, shared with the authenticated claim endpoint."""
+"""Device-bound possession proofs used to claim an unassigned station."""
 import hashlib
 import hmac
 import os
@@ -27,8 +27,3 @@ def get_proof() -> str:
 def make_claim_payload(device_id: str) -> tuple[str, str]:
     proof = hmac.new(get_proof().encode(), device_id.encode(), hashlib.sha256).hexdigest()
     return proof, proof
-
-
-def claim_established() -> None:
-    with _lock:
-        KEY_PATH.unlink(missing_ok=True)

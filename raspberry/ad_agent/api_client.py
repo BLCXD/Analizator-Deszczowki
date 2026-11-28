@@ -18,6 +18,7 @@ class ADAPIClient:
         self.device_secret = device_secret
         self.session = requests.Session()
         self.device_token = None
+        self.authentication_rejected = False
 
     def _auth_headers(self) -> Dict[str, str]:
         if self.device_token is None:
@@ -44,9 +45,11 @@ class ADAPIClient:
             )
 
             if response.status_code == 200:
+                self.authentication_rejected = False
                 token_data = response.json()
                 return token_data.get("access_token")
             else:
+                self.authentication_rejected = response.status_code == 401
                 logger.error(f"Device authentication failed with HTTP {response.status_code}")
                 raise Exception(f"Device authentication failed: {response.status_code}")
 
@@ -110,6 +113,17 @@ class ADAPIClient:
 
         except requests.exceptions.RequestException as e:
             logger.error(f"Error sending heartbeat: {e}")
+            return False
+
+    def detach_device(self) -> bool:
+        try:
+            response = self._post_authenticated(
+                f"{self.backend_url}/api/v1/devices/{self.device_id}/detach",
+                timeout=10,
+            )
+            return response.status_code == 200
+        except Exception as e:
+            logger.error(f"Error detaching device: {e}")
             return False
 
     def get_device_info(self) -> Optional[Dict[str, Any]]:
