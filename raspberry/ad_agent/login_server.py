@@ -250,13 +250,36 @@ class LoginServer:
                         return
                     try:
                         proof, supplied = make_claim_payload(server.device_id)
-                        response = requests.post(f"{server.backend_url}/api/v1/devices/claim", json={"device_id": server.device_id, "claim_proof": proof}, headers={"Authorization": f"Bearer {token}", "X-Device-Claim-Proof": supplied}, timeout=10)
+                        auth_headers = {"Authorization": f"Bearer {token}"}
+                        response = requests.post(f"{server.backend_url}/api/v1/devices/claim", json={"device_id": server.device_id, "claim_proof": proof}, headers={**auth_headers, "X-Device-Claim-Proof": supplied}, timeout=10)
                         result = response.json()
+                        if response.status_code == 409:
+                            response = requests.post(
+                                f"{server.backend_url}/api/v1/devices/",
+                                json={"device_id": server.device_id, "name": "Raspberry Pi Deszczówka"},
+                                headers=auth_headers,
+                                timeout=10,
+                            )
+                            result = response.json()
+                            if response.status_code == 201:
+                                response = requests.post(
+                                    f"{server.backend_url}/api/v1/devices/{quote(server.device_id, safe='')}/code",
+                                    headers=auth_headers,
+                                    timeout=10,
+                                )
+                                pairing = response.json()
+                                if response.status_code == 200 and pairing.get("device_code"):
+                                    response = requests.post(
+                                        f"{server.backend_url}/api/v1/devices/{quote(server.device_id, safe='')}/pair-by-code",
+                                        json={"device_code": pairing["device_code"]},
+                                        timeout=10,
+                                    )
+                                    result = response.json()
                     except (requests.RequestException, ValueError):
                         self._send_json(502, {"error": "backend_unavailable"})
                         return
-                    if response.status_code != 201 or not result.get("device_secret"):
-                        self._send_json(response.status_code if response.status_code in (401, 403, 409, 429) else 502, {"error": "claim_failed"})
+                    if response.status_code not in (200, 201) or not result.get("device_secret"):
+                        self._send_json(response.status_code if response.status_code in (400, 401, 403, 409, 429) else 502, {"error": "claim_failed"})
                         return
                     try:
                         server._save_device_secret(result["device_secret"])
@@ -313,8 +336,10 @@ class LoginServer:
             cookie.load(cookie_header)
             value = cookie[COOKIE_NAME].value if COOKIE_NAME in cookie else ""
             decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-            expiry, token, signature = decoded.rsplit(b".", 2)
-            payload = expiry + b"." + token
+            if len(decoded) < 34 or decoded[-33:-32] != b".":
+                return None
+            payload, signature = decoded[:-33], decoded[-32:]
+            expiry, token = payload.split(b".", 1)
             expected = hmac.new(self.session_secret, payload, hashlib.sha256).digest()
             if not hmac.compare_digest(signature, expected) or int(expiry) <= int(_now().timestamp()):
                 return None

@@ -61,7 +61,7 @@
             error.textContent = result.error === 'session_expired'
               ? 'Logowanie przyjęto, ale API odrzuciło sesję. Spróbuj ponownie.'
               : result.error === 'unauthorized'
-                ? 'Logowanie przyjęto, ale przeglądarka nie zachowała sesji. Otwórz panel przez HTTPS i spróbuj ponownie.'
+                ? 'Logowanie przyjęto, ale serwer nie rozpoznał sesji. Odśwież stronę i zaloguj się ponownie.'
                 : 'Logowanie przyjęto, ale nie udało się sprawdzić sesji.';
             error.hidden = false;
           }
