@@ -1,8 +1,4 @@
 services:
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-
   postgres:
     image: postgres:13
     environment:
@@ -68,45 +64,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
-    restart: unless-stopped
-
-  celery-worker:
-    build: ./backend
-    env_file:
-      - .env.mail
-      - .env
-    environment:
-      APP_ENV: production
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_started
-      smtp:
-        condition: service_healthy
-    networks:
-      - default
-      - smtp-private
-    command: ["celery", "-A", "app.tasks.celery_config.celery_app", "worker", "--loglevel=info"]
-    restart: unless-stopped
-
-  celery-beat:
-    build: ./backend
-    env_file:
-      - .env.mail
-      - .env
-    environment:
-      APP_ENV: production
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/0
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-      redis:
-        condition: service_started
-    command: ["celery", "-A", "app.tasks.celery_config.celery_app", "beat", "--loglevel=info"]
     restart: unless-stopped
 
   frontend:
