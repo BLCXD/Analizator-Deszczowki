@@ -11,7 +11,7 @@ celery_app = Celery(
     'analizator_deszczowki',
     broker=broker_url,
     backend=result_backend,
-    include=['backend.app.tasks.alert_tasks', 'backend.app.tasks.analysis_tasks']
+    include=['app.tasks.alert_tasks', 'app.tasks.analysis_tasks']
 )
 
 celery_app.conf.update(
@@ -28,12 +28,12 @@ celery_app.conf.update(
 
 celery_app.conf.beat_schedule = {
     'check-alerts-every-5-minutes': {
-        'task': 'backend.app.tasks.alert_tasks.check_all_user_device_alerts',
+        'task': 'app.tasks.alert_tasks.check_all_user_device_alerts',
         'schedule': 300.0,
-        'args': (1,)
+        'args': ()
     },
     'generate-analysis-reports-every-hour': {
-        'task': 'backend.app.tasks.analysis_tasks.generate_periodic_analysis_report',
+        'task': 'app.tasks.analysis_tasks.generate_periodic_analysis_report',
         'schedule': 3600.0,
         'args': (1,)
     }

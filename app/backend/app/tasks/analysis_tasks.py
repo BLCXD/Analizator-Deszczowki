@@ -1,11 +1,11 @@
 import logging
 from datetime import datetime, timedelta
 
-from backend.app.tasks.celery_config import celery_app
-from backend.app.db.session import SessionLocal
-from backend.app.services.measurement import get_measurements_since_timestamp
-from backend.app.services.device import get_device_by_id
-from backend.app.analysis.service import analysis_service
+from app.tasks.celery_config import celery_app
+from app.db.session import SessionLocal
+from app.services.measurement import get_measurements_since_timestamp
+from app.services.device import get_device_by_id
+from app.analysis.service import analysis_service
 
 logger = logging.getLogger(__name__)
 

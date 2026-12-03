@@ -4,13 +4,14 @@ import smtplib
 from datetime import datetime, timedelta
 from typing import Any, Dict
 
-from backend.app.tasks.celery_config import celery_app
-from backend.app.db.session import SessionLocal
-from backend.app.services.measurement import get_latest_measurement_by_device, get_measurements_since_timestamp
-from backend.app.services.device import get_device_by_id, get_devices_by_user
-from backend.app.services.push import send_to_user
-from backend.app.services.email import send_email
-from backend.app.analysis.service import analysis_service
+from app.tasks.celery_config import celery_app
+from app.db.session import SessionLocal
+from app.services.measurement import get_latest_measurement_by_device, get_measurements_since_timestamp
+from app.services.device import get_device_by_id, get_devices_by_user
+from app.services.push import send_to_user
+from app.services.email import send_email
+from app.models.user import User
+from app.analysis.service import analysis_service
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,14 @@ def check_device_alerts(device_id: str, user_id: int, thresholds: Dict[str, Any]
         alert_messages = [alert["message"] for alert in alerts]
         logger.warning(f"ALERTS for device {device_id}: {'; '.join(alert_messages)}")
 
+        user = db.query(User).filter(User.id == device.user_id).first()
+        if user:
+            send_alert_email(
+                user.email,
+                f"Alert for device {device.name}",
+                "; ".join(alert_messages),
+            )
+
         payload = json.dumps(
             {
                 "title": "Analizator Deszczówki — alert",
@@ -94,36 +103,35 @@ def check_device_alerts(device_id: str, user_id: int, thresholds: Dict[str, Any]
         db.close()
 
 @celery_app.task
-def check_all_user_device_alerts(user_id: int):
+def check_all_user_device_alerts(user_id: int | None = None):
 \
 \
 \
        
     db = SessionLocal()
     try:
-        devices = get_devices_by_user(db, user_id)
-        if not devices:
-            logger.info(f"No devices found for user {user_id}")
-            return {"info": "No devices found"}
-
         results = []
-        for device in devices:
-            thresholds = {
-                "ph": {"min": 5.0, "max": 9.0},
-                "temperature": {"min": 0, "max": 40},
-                "turbidity": {"max": 10.0}
-            }
+        users = db.query(User).filter(User.id == user_id).all() if user_id is not None else db.query(User).all()
+        for user in users:
+            for device in get_devices_by_user(db, user.id):
+                thresholds = {
+                    "ph": {"min": 5.0, "max": 9.0},
+                    "temperature": {"min": 0, "max": 40},
+                    "turbidity": {"max": 10.0}
+                }
+                result = check_device_alerts(str(device.device_id), user.id, thresholds)
+                results.append({
+                    "device_id": str(device.device_id),
+                    "device_name": device.name,
+                    "result": result
+                })
 
-            result = check_device_alerts(str(device.device_id), user_id, thresholds)
-            results.append({
-                "device_id": str(device.device_id),
-                "device_name": device.name,
-                "result": result
-            })
+        if not results:
+            return {"info": "No devices found"}
 
         return {
             "user_id": user_id,
-            "device_count": len(devices),
+            "device_count": len(results),
             "results": results,
             "checked_at": datetime.utcnow().isoformat()
         }

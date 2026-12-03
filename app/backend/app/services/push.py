@@ -5,11 +5,9 @@ the backend (same-origin Flask proxy, no CORS changes needed). The backend
 stores it in push_subscriptions and alert tasks deliver via pywebpush using
 VAPID keys.
 """
-import base64
 import logging
 import os
 from typing import Any, Dict, List, Optional
-from cryptography.hazmat.primitives.asymmetric import ec
 
 from pywebpush import webpush, WebPushException
 from sqlalchemy.orm import Session
@@ -26,43 +24,26 @@ _VAPID_PUBLIC: Optional[str] = None
 _VAPID_PRIVATE: Optional[str] = None
 
 
-def _generate_vapid_keypair() -> tuple[str, str]:
-                                                                                      
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    priv_numbers = private_key.private_numbers()
-    pub_numbers = private_key.public_key().public_numbers()
-    priv_raw = priv_numbers.private_value.to_bytes(32, "big")
-    pub_raw = b"\x04" + pub_numbers.x.to_bytes(32, "big") + pub_numbers.y.to_bytes(32, "big")
-    return (
-        base64.urlsafe_b64encode(pub_raw).decode().rstrip("="),
-        base64.urlsafe_b64encode(priv_raw).decode().rstrip("="),
-    )
-
-
 def vapid_public_key() -> str:
-                                                                       
-    global _VAPID_PUBLIC
-    if _VAPID_PUBLIC is None:
-        key = os.getenv("VAPID_PUBLIC_KEY")
-        if key:
-            _VAPID_PUBLIC = key
-        else:
-            _VAPID_PUBLIC, _ = _generate_vapid_keypair()
-            os.environ["VAPID_PUBLIC_KEY"] = _VAPID_PUBLIC
+    _ensure_vapid_keys()
     return _VAPID_PUBLIC
 
 
 def vapid_private_key() -> str:
-                                                                        
-    global _VAPID_PRIVATE
-    if _VAPID_PRIVATE is None:
-        key = os.getenv("VAPID_PRIVATE_KEY")
-        if key:
-            _VAPID_PRIVATE = key
-        else:
-            _, _VAPID_PRIVATE = _generate_vapid_keypair()
-            os.environ["VAPID_PRIVATE_KEY"] = _VAPID_PRIVATE
+    _ensure_vapid_keys()
     return _VAPID_PRIVATE
+
+
+def _ensure_vapid_keys() -> None:
+    global _VAPID_PUBLIC, _VAPID_PRIVATE
+    if _VAPID_PUBLIC is not None and _VAPID_PRIVATE is not None:
+        return
+    public = os.getenv("VAPID_PUBLIC_KEY")
+    private = os.getenv("VAPID_PRIVATE_KEY")
+    if public and private:
+        _VAPID_PUBLIC, _VAPID_PRIVATE = public, private
+    else:
+        raise ValueError("Configure both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY with the same stable key pair")
 
 
 def save_subscription(
