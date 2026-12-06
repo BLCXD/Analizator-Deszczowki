@@ -55,6 +55,9 @@ def create_app(config_name=None):
     from app.controllers.measurements import measurements_bp
     app.register_blueprint(measurements_bp, url_prefix='/measurements')
 
+    from app.controllers.photos import photos_bp
+    app.register_blueprint(photos_bp, url_prefix='/photos')
+
     from app.controllers.analytics import analytics_bp
     app.register_blueprint(analytics_bp, url_prefix='/analytics')
 

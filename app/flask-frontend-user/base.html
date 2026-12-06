@@ -33,6 +33,10 @@
                     <span class="ad-nav-link-icon"></span>
                     <span>Pomiary</span>
                 </a>
+                <a href="{{ url_for('photos.index') }}" class="ad-nav-link {% if request.endpoint == 'photos.index' %}ad-nav-link--active{% endif %}">
+                    <span class="ad-nav-link-icon"></span>
+                    <span>Zdjęcia</span>
+                </a>
                 <a href="{{ url_for('analytics.index') }}" class="ad-nav-link {% if request.endpoint == 'analytics.index' %}ad-nav-link--active{% endif %}">
                     <span class="ad-nav-link-icon"></span>
                     <span>Analiza</span>

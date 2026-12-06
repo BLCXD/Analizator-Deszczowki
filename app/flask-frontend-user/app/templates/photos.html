@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('Zdjęcia') }}{% endblock %}
+
+{% block content %}
+<div class="ad-page">
+    <div class="ad-page-header">
+        <div class="ad-page-header-content">
+            <h1 class="ad-page-title">{{ t('Zdjęcia') }}</h1>
+            <p class="ad-page-subtitle">{{ t('Galeria zdjęć projektu Analizator Deszczówki') }}</p>
+        </div>
+        <div class="ad-page-header-accent"></div>
+    </div>
+
+    {% if photos %}
+    <div class="ad-photo-grid">
+        {% for photo in photos %}
+        <a class="ad-photo" href="{{ url_for('photos.image', filename=photo) }}" target="_blank" rel="noopener">
+            <img src="{{ url_for('photos.image', filename=photo) }}" alt="{{ photo.rsplit('.', 1)[0] }}" loading="lazy">
+            <span>{{ photo.rsplit('.', 1)[0] }}</span>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="ad-empty-state">
+        <h2 class="ad-empty-state-title">{{ t('Galeria jest jeszcze pusta') }}</h2>
+        <p class="ad-empty-state-text">{{ t('Dodaj zdjęcia do folderu img-karta, aby pojawiły się tutaj.') }}</p>
+    </div>
+    {% endif %}
+</div>
+
+<style>
+.ad-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); }
+.ad-photo { overflow: hidden; border: 1px solid var(--color-border, #ddd); border-radius: var(--radius-md, 8px); background: var(--color-surface, #fff); color: inherit; text-decoration: none; }
+.ad-photo img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--color-surface-secondary, #eee); }
+.ad-photo span { display: block; padding: var(--space-3); overflow-wrap: anywhere; }
+.ad-photo:hover img { opacity: .88; }
+</style>
+{% endblock %}

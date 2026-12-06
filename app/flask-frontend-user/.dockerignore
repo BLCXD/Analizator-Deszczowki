@@ -3,5 +3,7 @@
 !requirements.txt
 !app/
 !app/**
+!img-karta/
+!img-karta/**
 !static/
 !static/**
